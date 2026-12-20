@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#07131b"><title>Sci-Fi Lake WebGPU</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07131b;color:#e8f7ff;font:14px system-ui}canvas{width:100%;height:100%;display:block}#hud,#controls{position:fixed;left:12px;right:12px;padding:12px;border:1px solid #5bc9dc66;border-radius:14px;background:#06141dcc;backdrop-filter:blur(12px)}#hud{top:12px}#status{display:block;color:#9dc6d2;font-size:12px;margin-top:4px}#controls{bottom:calc(12px + env(safe-area-inset-bottom))}label{display:flex;justify-content:space-between;margin:6px 0;font-size:12px}input{width:58%;accent-color:#55d9ed}button{background:#123746;color:white;border:1px solid #58cde0;border-radius:9px;padding:8px;margin-top:6px}</style></head><body>
+<div id="hud"><b>PELAGIC / SCI-FI LAKE</b><span id="status">Initializing WebGPU…</span></div><canvas id="c"></canvas><div id="controls">
+<label>Wave strength <input id="wave" type="range" min="0" max="2" step=".01" value="1"></label>
+<label>Atmosphere <input id="fog" type="range" min="0" max="1" step=".01" value=".58"></label>
+<label>Neon intensity <input id="neon" type="range" min="0" max="2" step=".01" value="1"></label><button id="pause">Pause animation</button></div>
+<script type="module">
+const c=document.querySelector('#c'),status=document.querySelector('#status');
+if(!navigator.gpu){status.textContent='WebGPU unavailable on this browser/device.';throw Error('WebGPU unavailable')}
+const adapter=await navigator.gpu.requestAdapter();if(!adapter){status.textContent='No compatible GPU adapter.';throw Error('No adapter')}
+const device=await adapter.requestDevice(),ctx=c.getContext('webgpu'),format=navigator.gpu.getPreferredCanvasFormat();
+const code=`
+struct U{size:vec2f,time:f32,wave:f32,fog:f32,neon:f32,pad:f32};@group(0) @binding(0)var<uniform>u:U;
+struct O{@builtin(position)p:vec4f,@location(0)uv:vec2f};
+@vertex fn vs(@builtin(vertex_index)i:u32)->O{var a=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));var o:O;o.p=vec4f(a[i],0,1);o.uv=a[i]*.5+.5;return o;}
+fn h(p:vec2f)->f32{return fract(sin(dot(p,vec2f(127.1,311.7)))*43758.5);}
+fn n(p:vec2f)->f32{let i=floor(p);let f=fract(p);let q=f*f*(3-2*f);return mix(mix(h(i),h(i+vec2f(1,0)),q.x),mix(h(i+vec2f(0,1)),h(i+vec2f(1,1)),q.x),q.y);}
+fn sky(rd:vec3f)->vec3f{return mix(vec3f(.72,.48,.34),vec3f(.025,.10,.19),pow(max(rd.y,0),.55));}
+@fragment fn fs(i:O)->@location(0)vec4f{
+ let uv=i.uv;let p=(uv-.5)*vec2f(u.size.x/u.size.y,1);var col=sky(normalize(vec3f(p.x,(.58-uv.y)*1.8,1)));
+ let r1=.37+.09*n(vec2f(uv.x*5,1))+.03*sin(uv.x*17);let r2=.45+.06*n(vec2f(uv.x*8+4,2));
+ if(uv.y>r1){col=vec3f(.12,.22,.27);}if(uv.y>r2){col=vec3f(.045,.105,.12);}
+ let building=uv.x>.68&&uv.x<.94&&uv.y>.39&&uv.y<.56;
+ if(building){let g=step(.5,fract(uv.x*34))*step(.5,fract(uv.y*24));col=mix(vec3f(.025,.08,.12),vec3f(.12,.3,.36),g*.5);col+=vec3f(.04,.55,.78)*u.neon*.18;}
+ if(uv.y>.49&&uv.y<.59&&fract(uv.x*22)>.18&&fract(uv.x*22)<.82){col=mix(col,vec3f(.018,.07,.06),.8);}
+ if(uv.y>=.58){let q=vec2f(uv.x*10,uv.y*25);let t=u.time;let w=(sin(q.x*2.4+q.y*.7+t*1.2)*.5+sin(q.x*-3.1+q.y*1.4-t*.85)*.27+sin(q.x*7+q.y*2.2+t*1.7)*.12+(n(q*1.7+vec2f(t*.12,-t*.08))-.5)*.8)*u.wave;let d=smoothstep(.58,1,uv.y);col=mix(vec3f(.025,.16,.20),vec3f(.008,.045,.075),d)+vec3f(.08,.25,.29)*pow(max(0,sin((uv.x*11+w*.12)*3)),18)*.24+vec3f(.35,.72,.78)*pow(max(0,sin((uv.x*31+uv.y*7+w)*5)),24)*.12+vec3f(.015,.09,.12)*w*.18;}
+ let sun=exp(-length((uv-vec2f(.78,.22))*vec2f(1,1.7))*9);let rays=pow(max(0,1-abs(uv.x-.78)*2.2),5)*max(0,.55-uv.y)*.16;col+=vec3f(1,.48,.22)*(sun*.48+rays);
+ col=mix(col,vec3f(.48,.58,.59),clamp(u.fog*.3,0,.45));col=col/(1+col);col*=1-.22*dot(p,p);return vec4f(pow(max(col,vec3f(0)),vec3f(.88)),1);
+}`;
+const mod=device.createShaderModule({code}),pipe=device.createRenderPipeline({layout:'auto',vertex:{module:mod,entryPoint:'vs'},fragment:{module:mod,entryPoint:'fs',targets:[{format}]},primitive:{topology:'triangle-list'}});
+const ub=device.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}),bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}}]});
+let start=performance.now(),elapsed=0,paused=false;
+function frame(now){let d=Math.min(devicePixelRatio||1,1.5),w=Math.floor(innerWidth*d),h=Math.floor(innerHeight*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;ctx.configure({device,format,alphaMode:'opaque'});}if(!paused)elapsed=(now-start)/1000;
+device.queue.writeBuffer(ub,0,new Float32Array([w,h,elapsed,+wave.value,+fog.value,+neon.value,0,0]));
+let e=device.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),clearValue:{r:0,g:0,b:0,a:1},loadOp:'clear',storeOp:'store'}]});p.setPipeline(pipe);p.setBindGroup(0,bg);p.draw(3);p.end();device.queue.submit([e.finish()]);requestAnimationFrame(frame);}
+document.querySelector('#pause').onclick=()=>{paused=!paused;if(!paused)start=performance.now()-elapsed*1000;document.querySelector('#pause').textContent=paused?'Resume animation':'Pause animation'};
+status.textContent='WebGPU active • realtime landscape preview';requestAnimationFrame(frame);
+</script></body></html>
