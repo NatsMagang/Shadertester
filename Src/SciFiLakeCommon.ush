@@ -1,0 +1,22 @@
+// SciFiLakeCommon.ush — reusable UE5 HLSL helpers
+#ifndef SCIFI_LAKE_COMMON_USH
+#define SCIFI_LAKE_COMMON_USH
+float Hash21(float2 p){p=frac(p*float2(123.34,456.21));p+=dot(p,p+45.32);return frac(p.x*p.y);}
+float Noise2D(float2 p){float2 i=floor(p),f=frac(p);f=f*f*(3.-2.*f);float a=Hash21(i),b=Hash21(i+float2(1,0)),c=Hash21(i+float2(0,1)),d=Hash21(i+1);return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);}
+float FBM(float2 p){float v=0,a=.5;[unroll]for(int i=0;i<5;i++){v+=Noise2D(p)*a;p=p*2.03+17.1;a*=.5;}return v;}
+float LakeWaveHeight(float2 worldXY,float time,float waveScale,float waveSpeed){
+ float2 p=worldXY*max(waveScale,.00001);float t=time*waveSpeed;
+ return sin(dot(p,normalize(float2(1,.35)))*5+t)*.42+
+ sin(dot(p,normalize(float2(-.25,1)))*8.2-t*1.27)*.22+
+ sin(dot(p,normalize(float2(.8,-.7)))*13+t*.72)*.10+(FBM(p*5+t*.08)-.5)*.22;
+}
+float3 LakeNormalApprox(float2 p,float time,float scale,float speed){
+ float e=max(.015,scale*.8);float l=LakeWaveHeight(p-float2(e,0),time,scale,speed),r=LakeWaveHeight(p+float2(e,0),time,scale,speed);
+ float d=LakeWaveHeight(p-float2(0,e),time,scale,speed),u=LakeWaveHeight(p+float2(0,e),time,scale,speed);
+ return normalize(float3(l-r,d-u,2*e));
+}
+float FresnelSchlick(float ndv,float f0){return f0+(1-f0)*pow(1-saturate(ndv),5);}
+float3 HeightFog(float3 c,float dist,float height,float3 fogColor,float density,float falloff){
+ float f=1-exp(-max(dist,0)*density*exp(-max(height,0)*max(falloff,.0001)));return lerp(c,fogColor,saturate(f));
+}
+#endif
