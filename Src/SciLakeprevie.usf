@@ -1,0 +1,18 @@
+// SciFiLakePreview.usf — minimal UE5 global shader pixel stage example.
+// Requires C++ global-shader registration and parameter binding in a UE5 module.
+#include "/Engine/Private/Common.ush"
+#include "SciFiLakeCommon.ush"
+Texture2D InputColor; SamplerState InputColorSampler;
+cbuffer SciFiLakeParameters{
+ float2 ViewportSize;float TimeSeconds;float WaveScale;float WaveSpeed;float FogDensity;float FogHeightFalloff;float3 FogColor;float Padding0;
+};
+struct FScreenVertex{float4 Position:SV_POSITION;float2 UV:TEXCOORD0;};
+float4 MainPS(FScreenVertex i):SV_Target0{
+ float3 base=InputColor.Sample(InputColorSampler,i.UV).rgb;
+ float2 p=(i.UV-.5)*float2(ViewportSize.x/max(ViewportSize.y,1),1);
+ float ripple=sin(length(p)*90-TimeSeconds*2)*.012;
+ float bands=sin((i.UV.y+ripple)*180+TimeSeconds)*.008;
+ float3 c=base+float3(.025,.075,.095)*(ripple+bands);
+ c=HeightFog(c,length(p)*1200,0,FogColor,FogDensity,FogHeightFalloff);
+ return float4(c,1);
+}
